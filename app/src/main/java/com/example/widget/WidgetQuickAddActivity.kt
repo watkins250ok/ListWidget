@@ -1,6 +1,5 @@
 package com.example.widget
 
-import android.R
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -45,7 +44,7 @@ class WidgetQuickAddActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawableResource(R.color.transparent)
+        window.setBackgroundDrawableResource(android.R.color.transparent)
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
 
@@ -84,6 +83,7 @@ class WidgetQuickAddActivity : ComponentActivity() {
                 var targetListForDetail by remember { mutableStateOf<ListEntity?>(null) }
                 var previewItem by remember { mutableStateOf<ListItemEntity?>(null) }
                 var editingItemFromPreview by remember { mutableStateOf<ListItemEntity?>(null) }
+                var showNewItemPopupInWidget by remember { mutableStateOf(false) }
 
                 LaunchedEffect(Unit) {
                     withContext(Dispatchers.IO) {
@@ -110,177 +110,240 @@ class WidgetQuickAddActivity : ComponentActivity() {
                         .clickable { finish() },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (previewItemId > 0 && previewItem == null) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    } else if (openListDetailId > 0 && targetListForDetail == null) {
-                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                    } else if (previewItem != null) {
-                        ItemPreviewDialog(
-                            item = previewItem!!,
-                            lists = lists,
-                            categories = categories,
-                            priorities = priorities,
-                            onDismiss = { finish() },
-                            onEdit = { item ->
-                                editingItemFromPreview = item
-                                previewItem = null
-                            },
-                            onDelete = { item ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.deleteItem(item)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                    finish()
-                                }
-                            },
-                            onToggleCheck = { id, checked ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.toggleTaskChecked(id, checked)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                }
-                            },
-                            onToggleSubtask = { idx, checked ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.toggleSubTaskChecked(previewItem!!.id, idx)
-                                    val updatedItem = repo.getItemById(previewItem!!.id)
-                                    withContext(Dispatchers.Main) {
-                                        if (updatedItem != null) previewItem = updatedItem
-                                    }
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                }
-                            }
-                        )
-                    } else if (targetListForDetail != null) {
-                        val listItems = allItems.filter { it.listId == targetListForDetail!!.id }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth(0.92f)
-                                .fillMaxHeight(0.85f)
-                                .clip(RoundedCornerShape(24.dp))
-                                .clickable(enabled = false) {},
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 8.dp,
-                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                        ) {
-                            ListDetailScreen(
-                                list = targetListForDetail!!,
-                                items = listItems,
-                                onBackClick = { finish() },
-                                onEditListClick = { },
-                                onToggleHideChecked = { listEntity ->
-                                    CoroutineScope(Dispatchers.IO).launch {
-                                        repo.updateList(listEntity.copy(hideCheckedItems = !listEntity.hideCheckedItems))
-                                        ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                    when {
+                        // 1. User tapped "Edit" inside Item Preview -> Show Item Editor (ItemPopupDialog)
+                        editingItemFromPreview != null -> {
+                            ItemPopupDialog(
+                                itemToEdit = editingItemFromPreview,
+                                defaultListId = editingItemFromPreview?.listId ?: 0L,
+                                lists = lists,
+                                categories = categories,
+                                priorities = priorities,
+                                itemTags = itemTags,
+                                onDismiss = {
+                                    editingItemFromPreview = null
+                                    if (previewItemId > 0 && targetListForDetail == null) {
+                                        finish()
                                     }
                                 },
-                                onClearCompleted = { targetListId ->
+                                onSave = { newItem ->
                                     CoroutineScope(Dispatchers.IO).launch {
-                                        repo.clearCompletedInList(targetListId)
+                                        repo.insertItem(newItem)
                                         ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        withContext(Dispatchers.Main) {
+                                            editingItemFromPreview = null
+                                            val db = AppDatabase.getDatabase(applicationContext)
+                                            allItems = db.listItemDao().getAllItemsSync()
+                                            if (previewItemId > 0 && targetListForDetail == null) {
+                                                finish()
+                                            }
+                                        }
                                     }
                                 },
-                                onToggleCheck = { itemIdToToggle, checked ->
+                                onDelete = { item ->
                                     CoroutineScope(Dispatchers.IO).launch {
-                                        repo.toggleTaskChecked(itemIdToToggle, checked)
+                                        repo.deleteItem(item)
                                         ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                        withContext(Dispatchers.IO) {
+                                        withContext(Dispatchers.Main) {
+                                            editingItemFromPreview = null
+                                            val db = AppDatabase.getDatabase(applicationContext)
+                                            allItems = db.listItemDao().getAllItemsSync()
+                                            if (previewItemId > 0 && targetListForDetail == null) {
+                                                finish()
+                                            }
+                                        }
+                                    }
+                                },
+                                onAddCustomCategory = { name, icon, color -> repo.addCustomCategory(name, icon, color) },
+                                onAddPriority = { label, hex -> repo.addCustomPriority(label, hex) },
+                                onAddTag = { repo.addCustomTag(it) }
+                            )
+                        }
+
+                        // 2. User tapped "+ Add Item" inside List Detail -> Show New Item Editor
+                        showNewItemPopupInWidget -> {
+                            ItemPopupDialog(
+                                defaultListId = targetListForDetail?.id ?: listId,
+                                lists = lists,
+                                categories = categories,
+                                priorities = priorities,
+                                itemTags = itemTags,
+                                onDismiss = { showNewItemPopupInWidget = false },
+                                onSave = { newItem ->
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        repo.insertItem(newItem)
+                                        ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        withContext(Dispatchers.Main) {
+                                            showNewItemPopupInWidget = false
                                             val db = AppDatabase.getDatabase(applicationContext)
                                             allItems = db.listItemDao().getAllItemsSync()
                                         }
                                     }
                                 },
-                                onClickItem = { item ->
-                                    previewItem = item
+                                onAddCustomCategory = { name, icon, color -> repo.addCustomCategory(name, icon, color) },
+                                onAddPriority = { label, hex -> repo.addCustomPriority(label, hex) },
+                                onAddTag = { repo.addCustomTag(it) }
+                            )
+                        }
+
+                        // 3. User tapped an item card for Preview -> Show Item Preview
+                        previewItem != null -> {
+                            ItemPreviewDialog(
+                                item = previewItem!!,
+                                lists = lists,
+                                categories = categories,
+                                priorities = priorities,
+                                onDismiss = {
+                                    previewItem = null
+                                    if (previewItemId > 0 && targetListForDetail == null) {
+                                        finish()
+                                    }
                                 },
-                                onAddNewItem = { },
-                                onReorderItems = { newOrderIds ->
-                                    repo.reorderItems(newOrderIds)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                onEdit = { item ->
+                                    editingItemFromPreview = item
+                                    previewItem = null
                                 },
-                                onLoadSectionOrder = { targetListId -> repo.loadListSectionOrder(targetListId) },
-                                onSaveSectionOrder = { targetListId, sections -> repo.saveListSectionOrder(targetListId, sections) },
-                                onRenameSection = { targetListId, oldSec, newSec ->
+                                onDelete = { item ->
                                     CoroutineScope(Dispatchers.IO).launch {
-                                        repo.renameSectionInList(targetListId, oldSec, newSec)
+                                        repo.deleteItem(item)
+                                        ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        withContext(Dispatchers.Main) {
+                                            previewItem = null
+                                            if (targetListForDetail != null) {
+                                                val db = AppDatabase.getDatabase(applicationContext)
+                                                allItems = db.listItemDao().getAllItemsSync()
+                                            } else {
+                                                finish()
+                                            }
+                                        }
+                                    }
+                                },
+                                onToggleCheck = { id, checked ->
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        repo.toggleTaskChecked(id, checked)
                                         ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
                                     }
                                 },
-                                onUpdateItemSection = { itemIdToUpdate, newSec ->
+                                onToggleSubtask = { idx, checked ->
                                     CoroutineScope(Dispatchers.IO).launch {
-                                        repo.updateItemSection(itemIdToUpdate, newSec)
+                                        repo.toggleSubTaskChecked(previewItem!!.id, idx)
+                                        val updatedItem = repo.getItemById(previewItem!!.id)
+                                        withContext(Dispatchers.Main) {
+                                            if (updatedItem != null) previewItem = updatedItem
+                                        }
                                         ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
                                     }
                                 }
                             )
                         }
-                    } else if (editingItemFromPreview != null) {
-                        ItemPopupDialog(
-                            itemToEdit = editingItemFromPreview,
-                            defaultListId = editingItemFromPreview?.listId ?: 0L,
-                            lists = lists,
-                            categories = categories,
-                            priorities = priorities,
-                            itemTags = itemTags,
-                            onDismiss = { finish() },
-                            onSave = { newItem ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.insertItem(newItem)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                    finish()
-                                }
-                            },
-                            onDelete = { item ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.deleteItem(item)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                    finish()
-                                }
-                            },
-                            onAddCustomCategory = { name, icon, color ->
-                                repo.addCustomCategory(name, icon, color)
-                            },
-                            onAddPriority = { label, hex ->
-                                repo.addCustomPriority(label, hex)
-                            },
-                            onAddTag = {
-                                repo.addCustomTag(it)
+
+                        // 4. User tapped a list in "All Lists" widget -> Show List Detail Screen
+                        targetListForDetail != null -> {
+                            val listItems = allItems.filter { it.listId == targetListForDetail!!.id }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.92f)
+                                    .fillMaxHeight(0.85f)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .clickable(enabled = false) {},
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 8.dp,
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                            ) {
+                                ListDetailScreen(
+                                    list = targetListForDetail!!,
+                                    items = listItems,
+                                    onBackClick = { finish() },
+                                    onEditListClick = { },
+                                    onToggleHideChecked = { listEntity ->
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            repo.updateList(listEntity.copy(hideCheckedItems = !listEntity.hideCheckedItems))
+                                            ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        }
+                                    },
+                                    onClearCompleted = { targetListId ->
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            repo.clearCompletedInList(targetListId)
+                                            ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        }
+                                    },
+                                    onToggleCheck = { itemIdToToggle, checked ->
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            repo.toggleTaskChecked(itemIdToToggle, checked)
+                                            ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                            withContext(Dispatchers.IO) {
+                                                val db = AppDatabase.getDatabase(applicationContext)
+                                                allItems = db.listItemDao().getAllItemsSync()
+                                            }
+                                        }
+                                    },
+                                    onClickItem = { item ->
+                                        previewItem = item
+                                    },
+                                    onAddNewItem = { _ ->
+                                        showNewItemPopupInWidget = true
+                                    },
+                                    onReorderItems = { newOrderIds ->
+                                        repo.reorderItems(newOrderIds)
+                                        ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                    },
+                                    onLoadSectionOrder = { targetListId -> repo.loadListSectionOrder(targetListId) },
+                                    onSaveSectionOrder = { targetListId, sections -> repo.saveListSectionOrder(targetListId, sections) },
+                                    onRenameSection = { targetListId, oldSec, newSec ->
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            repo.renameSectionInList(targetListId, oldSec, newSec)
+                                            ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        }
+                                    },
+                                    onUpdateItemSection = { itemIdToUpdate, newSec ->
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            repo.updateItemSection(itemIdToUpdate, newSec)
+                                            ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        }
+                                    }
+                                )
                             }
-                        )
-                    } else if (isListQuickAdd) {
-                        CreateListDialog(
-                            onDismiss = { finish() },
-                            onSave = { newList ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.insertList(newList)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                    finish()
+                        }
+
+                        // 5. Creating new list
+                        isListQuickAdd -> {
+                            CreateListDialog(
+                                onDismiss = { finish() },
+                                onSave = { newList ->
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        repo.insertList(newList)
+                                        ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        finish()
+                                    }
                                 }
-                            }
-                        )
-                    } else if (isItemQuickAdd) {
-                        ItemPopupDialog(
-                            defaultListId = listId,
-                            lists = lists,
-                            categories = categories,
-                            priorities = priorities,
-                            itemTags = itemTags,
-                            onDismiss = { finish() },
-                            onSave = { newItem ->
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    repo.insertItem(newItem)
-                                    ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
-                                    finish()
-                                }
-                            },
-                            onAddCustomCategory = { name, icon, color ->
-                                repo.addCustomCategory(name, icon, color)
-                            },
-                            onAddPriority = { label, hex ->
-                                repo.addCustomPriority(label, hex)
-                            },
-                            onAddTag = {
-                                repo.addCustomTag(it)
-                            }
-                        )
+                            )
+                        }
+
+                        // 6. Creating new item via + Quick Add button on widget
+                        isItemQuickAdd -> {
+                            ItemPopupDialog(
+                                defaultListId = listId,
+                                lists = lists,
+                                categories = categories,
+                                priorities = priorities,
+                                itemTags = itemTags,
+                                onDismiss = { finish() },
+                                onSave = { newItem ->
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        repo.insertItem(newItem)
+                                        ListAppWidgetProvider.sendUpdateBroadcast(applicationContext)
+                                        finish()
+                                    }
+                                },
+                                onAddCustomCategory = { name, icon, color -> repo.addCustomCategory(name, icon, color) },
+                                onAddPriority = { label, hex -> repo.addCustomPriority(label, hex) },
+                                onAddTag = { repo.addCustomTag(it) }
+                            )
+                        }
+
+                        // 7. Asynchronous loading states
+                        previewItemId > 0 -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                        openListDetailId > 0 -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

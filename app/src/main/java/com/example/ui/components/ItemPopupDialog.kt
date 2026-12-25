@@ -1,7 +1,12 @@
 package com.example.ui.components
 
 import android.app.DatePickerDialog
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -159,7 +164,7 @@ fun ItemPopupDialog(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) {
-            attachedImageUri = uri.toString()
+            attachedImageUri = saveImageToInternalStorage(context, uri)
         }
     }
 
@@ -1200,5 +1205,28 @@ fun RenderItemImage(imageUri: String, modifier: Modifier = Modifier) {
                 modifier = modifier
             )
         }
+    }
+}
+
+fun saveImageToInternalStorage(context: Context, uri: Uri): String {
+    try {
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Throwable) {}
+
+        val imagesDir = java.io.File(context.filesDir, "item_images").apply { if (!exists()) mkdirs() }
+        val destFile = java.io.File(imagesDir, "img_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.jpg")
+
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            java.io.FileOutputStream(destFile).use { output ->
+                input.copyTo(output)
+            }
+        }
+        return Uri.fromFile(destFile).toString()
+    } catch (_: Throwable) {
+        return uri.toString()
     }
 }
