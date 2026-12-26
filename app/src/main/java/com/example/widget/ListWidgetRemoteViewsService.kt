@@ -10,6 +10,7 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.example.R
 import com.example.data.local.AppDatabase
+import com.example.data.model.CategoryOption
 import com.example.data.model.ListEntity
 import com.example.data.model.ListItemEntity
 import com.example.data.model.WidgetType
@@ -20,12 +21,16 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-fun getCategoryDrawableRes(categoryName: String): Int {
+fun getCategoryDrawableRes(categoryName: String, iconKey: String? = null): Int {
+    if (!iconKey.isNullOrBlank()) {
+        val res = getIconDrawableRes(iconKey)
+        if (res != R.drawable.ic_widget_tag) return res
+    }
     return when (categoryName.trim().lowercase()) {
         "idea", "ideas", "lightbulb", "sparkles" -> R.drawable.ic_widget_lightbulb
         "note", "notes", "description" -> R.drawable.ic_widget_description
         "work" -> R.drawable.ic_widget_work
-        "shopping", "shop" -> R.drawable.ic_widget_shopping
+        "shopping", "shop", "purchase", "groceries" -> R.drawable.ic_widget_shopping
         "star", "favorite", "favorites" -> R.drawable.ic_widget_star
         "fitness", "gym", "workout" -> R.drawable.ic_widget_fitness
         "reading", "book", "books" -> R.drawable.ic_widget_book
@@ -77,6 +82,7 @@ class ListWidgetRemoteViewsFactory(
 
     private var items: List<ListItemEntity> = emptyList()
     private var lists: List<ListEntity> = emptyList()
+    private var categories: List<CategoryOption> = emptyList()
     private var listCountMap: Map<Long, Int> = emptyMap()
     private var widgetRows: List<WidgetRowItem> = emptyList()
     private var currentWidgetType: WidgetType = WidgetType.SPECIFIC_LIST
@@ -98,6 +104,7 @@ class ListWidgetRemoteViewsFactory(
             try {
                 val db = AppDatabase.getDatabase(context)
                 val repo = ListRepository(context)
+                categories = repo.categories.value
 
                 val appWidgetManager = AppWidgetManager.getInstance(context)
                 val providerInfo = try {
@@ -275,8 +282,20 @@ class ListWidgetRemoteViewsFactory(
             views.setOnClickFillInIntent(R.id.widget_item_check_icon, checkFillInIntent)
         } else {
             views.setInt(R.id.widget_item_check_icon, "setBackgroundResource", R.drawable.widget_icon_badge_bg)
-            val categoryRes = getCategoryDrawableRes(item.effectiveCategory)
+            val catObj = categories.find { it.name.equals(item.effectiveCategory, ignoreCase = true) }
+                ?: CategoryOption.DEFAULT_CATEGORIES.find { it.name.equals(item.effectiveCategory, ignoreCase = true) }
+            val categoryRes = getCategoryDrawableRes(item.effectiveCategory, catObj?.iconKey)
             views.setImageViewResource(R.id.widget_item_check_icon, categoryRes)
+
+            val catColorHex = catObj?.colorHex ?: when (item.effectiveCategory.lowercase()) {
+                "idea" -> "#F59E0B"
+                "note" -> "#EC4899"
+                "purchase" -> "#10B981"
+                "task" -> "#6366F1"
+                else -> "#0284C7"
+            }
+            val catColor = try { Color.parseColor(catColorHex) } catch (_: Exception) { Color.parseColor("#0284C7") }
+            views.setInt(R.id.widget_item_check_icon, "setColorFilter", catColor)
             views.setTextColor(R.id.widget_item_title, Color.parseColor("#FFFFFF"))
         }
 

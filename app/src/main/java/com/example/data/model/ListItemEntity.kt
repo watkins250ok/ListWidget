@@ -42,5 +42,11 @@ data class ListItemEntity(
             type == "NOTE" -> "Note"
             else -> "Task"
         }
-}
 
+    val allImageUris: List<String>
+        get() = if (imageUri.isNullOrBlank()) emptyList()
+                else imageUri.split(",").map { it.trim() }.filter { it.isNotBlank() }
+
+    val primaryImageUri: String?
+        get() = allImageUris.firstOrNull()
+}

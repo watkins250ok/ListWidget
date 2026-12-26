@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import com.example.data.model.CategoryOption
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -415,19 +416,33 @@ private fun CategoryIconBox(category: String, isChecked: Boolean, itemId: Long, 
             }
         }
         else -> {
-            val iconVector = getVectorForCategory(category)
+            val catObj = remember(category) {
+                CategoryOption.DEFAULT_CATEGORIES.find { it.name.equals(category, ignoreCase = true) }
+            }
+            val catColor = remember(catObj, category) {
+                try {
+                    if (catObj != null) Color(android.graphics.Color.parseColor(catObj.colorHex))
+                    else when (category.lowercase()) {
+                        "purchase", "shopping", "groceries" -> Color(0xFF10B981)
+                        "work" -> Color(0xFF6366F1)
+                        else -> Color(0xFF0284C7)
+                    }
+                } catch (_: Exception) { Color(0xFF0284C7) }
+            }
+            val iconVector = getVectorForCategory(category, catObj?.iconKey)
+
             Box(
                 modifier = Modifier
                     .size(24.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0284C7).copy(alpha = 0.18f))
-                    .border(1.dp, Color(0xFF0284C7).copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
+                    .background(catColor.copy(alpha = 0.18f))
+                    .border(1.dp, catColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = iconVector,
                     contentDescription = category,
-                    tint = Color(0xFF0284C7),
+                    tint = catColor,
                     modifier = Modifier.size(13.dp)
                 )
             }

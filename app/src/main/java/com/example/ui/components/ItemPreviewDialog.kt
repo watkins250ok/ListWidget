@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +98,8 @@ fun ItemPreviewDialog(
     val context = LocalContext.current
     val parentList = remember(lists, item.listId) { lists.find { it.id == item.listId } }
     val category = item.effectiveCategory
+    val allImages = remember(item.imageUri) { item.allImageUris }
+    var selectedImageUri by remember(allImages) { mutableStateOf(allImages.firstOrNull()) }
     var currentSubtasks by remember(item.subtasksJson) {
         mutableStateOf(SubTask.fromJson(item.subtasksJson))
     }
@@ -266,19 +272,55 @@ fun ItemPreviewDialog(
                         )
                     )
 
-                    // Hero Image (ONLY if image present!)
-                    if (!item.imageUri.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                    // Hero Image Gallery (ONLY if images present! ContentScale.Fit ensures uncropped display)
+                    if (allImages.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            RenderItemImage(
-                                imageUri = item.imageUri,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 180.dp, max = 280.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RenderItemImage(
+                                    imageUri = selectedImageUri ?: allImages.first(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 280.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
+
+                            if (allImages.size > 1) {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    itemsIndexed(allImages) { idx, imgUri ->
+                                        val isSelected = imgUri == (selectedImageUri ?: allImages.first())
+                                        Surface(
+                                            onClick = { selectedImageUri = imgUri },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(
+                                                width = if (isSelected) 2.dp else 1.dp,
+                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                                            ),
+                                            modifier = Modifier.size(60.dp)
+                                        ) {
+                                            RenderItemImage(
+                                                imageUri = imgUri,
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 

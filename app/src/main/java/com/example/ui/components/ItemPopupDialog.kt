@@ -11,6 +11,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -127,7 +130,7 @@ fun ItemPopupDialog(
     }
     var title by remember { mutableStateOf(itemToEdit?.title ?: "") }
     var description by remember { mutableStateOf(itemToEdit?.description ?: "") }
-    var attachedImageUri by remember { mutableStateOf(itemToEdit?.imageUri) }
+    var attachedImageUris by remember { mutableStateOf(itemToEdit?.allImageUris ?: emptyList()) }
     var isChecked by remember { mutableStateOf(itemToEdit?.isChecked ?: false) }
     var dueDate by remember { mutableStateOf(itemToEdit?.dueDate) }
     var selectedPriority by remember { mutableStateOf(itemToEdit?.priority ?: "NONE") }
@@ -161,10 +164,11 @@ fun ItemPopupDialog(
     var newCategoryColor by remember { mutableStateOf("#0284C7") }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            attachedImageUri = saveImageToInternalStorage(context, uri)
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            val savedUris = uris.map { uri -> saveImageToInternalStorage(context, uri) }
+            attachedImageUris = (attachedImageUris + savedUris).distinct()
         }
     }
 
@@ -495,10 +499,10 @@ fun ItemPopupDialog(
                         )
                     }
 
-                    // ATTACHED IMAGE Section
+                    // ATTACHED IMAGES Section
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "ATTACHED IMAGE",
+                            text = "ATTACHED IMAGES (${attachedImageUris.size})",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp,
@@ -507,52 +511,63 @@ fun ItemPopupDialog(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
 
-                        if (attachedImageUri != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                        if (attachedImageUris.isNotEmpty()) {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                RenderItemImage(
-                                    imageUri = attachedImageUri!!,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(36.dp),
-                                        onClick = { photoPickerLauncher.launch("image/*") }
+                                itemsIndexed(attachedImageUris) { index, imgUri ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(110.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Image,
-                                                contentDescription = "Change Image",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                        RenderItemImage(
+                                            imageUri = imgUri,
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(4.dp)
+                                                .size(26.dp),
+                                            onClick = {
+                                                attachedImageUris = attachedImageUris.toMutableList().also { it.removeAt(index) }
+                                            }
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove Image",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
                                         }
                                     }
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(36.dp),
-                                        onClick = { attachedImageUri = null }
+                                }
+
+                                item {
+                                    OutlinedButton(
+                                        onClick = { photoPickerLauncher.launch("image/*") },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .size(110.dp)
+                                            .padding(vertical = 2.dp),
+                                        contentPadding = PaddingValues(4.dp)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Remove Image",
-                                                tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text("+ Add More", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -565,7 +580,7 @@ fun ItemPopupDialog(
                             ) {
                                 Icon(imageVector = Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Upload Device Photo")
+                                Text("Upload Device Photos")
                             }
                         }
                     }
@@ -1056,7 +1071,7 @@ fun ItemPopupDialog(
                                         isChecked = isChecked,
                                         checkedAt = if (isChecked) (itemToEdit?.checkedAt ?: now) else null,
                                         description = description,
-                                        imageUri = attachedImageUri,
+                                        imageUri = if (attachedImageUris.isEmpty()) null else attachedImageUris.joinToString(","),
                                         createdAt = itemToEdit?.createdAt ?: now,
                                         updatedAt = now,
                                         dueDate = dueDate,
@@ -1179,13 +1194,17 @@ fun ItemPopupDialog(
 }
 
 @Composable
-fun RenderItemImage(imageUri: String, modifier: Modifier = Modifier) {
+fun RenderItemImage(
+    imageUri: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop
+) {
     when (imageUri) {
         "sample_sticky_notes" -> {
             Image(
                 painter = painterResource(id = R.drawable.sample_sticky_notes),
                 contentDescription = "Sticky Notes",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = modifier
             )
         }
@@ -1193,7 +1212,7 @@ fun RenderItemImage(imageUri: String, modifier: Modifier = Modifier) {
             Image(
                 painter = painterResource(id = R.drawable.sample_colors),
                 contentDescription = "Color palette",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = modifier
             )
         }
@@ -1201,7 +1220,7 @@ fun RenderItemImage(imageUri: String, modifier: Modifier = Modifier) {
             AsyncImage(
                 model = imageUri,
                 contentDescription = "Item Image",
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = modifier
             )
         }
